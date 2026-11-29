@@ -145,9 +145,9 @@ setInterval(() => {
     }
 }, 1000);
 
-// 15-second server watch-time & channel telemetry heartbeat
+// 60-second server watch-time & channel telemetry heartbeat (gentle on InfinityFree free plan)
 async function sendHeartbeat() {
-    if (!localStorage.getItem('markoking_username')) return;
+    if (!localStorage.getItem('markoking_username') || document.hidden) return;
     const delta = pendingWatchDelta;
     pendingWatchDelta = 0;
 
@@ -175,7 +175,21 @@ async function sendHeartbeat() {
         pendingWatchDelta += delta;
     }
 }
-setInterval(sendHeartbeat, 15000);
+setInterval(sendHeartbeat, 60000);
+window.addEventListener('pagehide', () => {
+    if (pendingWatchDelta > 0 && navigator.sendBeacon && localStorage.getItem('markoking_username')) {
+        const fd = new FormData();
+        fd.append('action', 'heartbeat');
+        fd.append('userid', currentUserId);
+        fd.append('channel_id', currentPlayingItem ? currentPlayingItem.id : '');
+        fd.append('channel_name', currentPlayingItem ? currentPlayingItem.name : 'Idle');
+        fd.append('watch_seconds', String(pendingWatchDelta));
+        fd.append('network', userNetwork || 'jazz_tv');
+        fd.append('device', detectedDevice);
+        pendingWatchDelta = 0;
+        navigator.sendBeacon('api.php', fd);
+    }
+});
 
 // ==========================================
 // SLEEP TIMER & FAVORITES & THEATER MODE
@@ -348,7 +362,7 @@ function executeUpdate() {
         window.location.href = window.location.origin + window.location.pathname + "?v=" + v;
     }, 1200);
 }
-setInterval(checkAppVersion, 60000);
+setInterval(checkAppVersion, 300000);
 
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
@@ -462,7 +476,7 @@ function checkAdminPopups() {
             }
         }).catch(() => {});
 }
-setInterval(checkAdminPopups, 10000);
+setInterval(checkAdminPopups, 90000);
 
 function showAdminPopup(p) {
     if (p.media_type && p.media_type !== 'none' && p.media_url) {

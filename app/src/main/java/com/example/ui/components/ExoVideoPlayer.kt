@@ -100,6 +100,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -151,11 +152,33 @@ private fun detectNetworkSpeedTier(context: Context, estimatedBitrateBps: Long):
 }
 
 @OptIn(UnstableApi::class)
-private fun buildHttpDataSourceFactory(): DefaultHttpDataSource.Factory {
+private fun buildHttpDataSourceFactory(
+    url: String,
+    includeOriginHeaders: Boolean = true
+): DefaultHttpDataSource.Factory {
+    val headers = linkedMapOf("Accept" to "*/*")
+    if (includeOriginHeaders) {
+        val lower = url.lowercase()
+        when {
+            "tamashaweb.com" in lower -> {
+                headers["Referer"] = "https://tamashaweb.com/"
+                headers["Origin"] = "https://tamashaweb.com"
+            }
+            "mjunoon.tv" in lower -> {
+                headers["Referer"] = "https://mjunoon.tv/"
+                headers["Origin"] = "https://mjunoon.tv"
+            }
+            "aryzap.com" in lower -> {
+                headers["Referer"] = "https://aryzap.com/"
+                headers["Origin"] = "https://aryzap.com"
+            }
+        }
+    }
     return DefaultHttpDataSource.Factory()
         .setUserAgent(
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         )
+        .setDefaultRequestProperties(headers)
         .setConnectTimeoutMs(12_000)
         .setReadTimeoutMs(15_000)
         .setAllowCrossProtocolRedirects(true)
@@ -163,8 +186,12 @@ private fun buildHttpDataSourceFactory(): DefaultHttpDataSource.Factory {
 }
 
 @OptIn(UnstableApi::class)
-private fun loadMediaUrl(exoPlayer: ExoPlayer, url: String) {
-    val dataSourceFactory = buildHttpDataSourceFactory()
+private fun loadMediaUrl(
+    exoPlayer: ExoPlayer,
+    url: String,
+    includeOriginHeaders: Boolean = true
+) {
+    val dataSourceFactory = buildHttpDataSourceFactory(url, includeOriginHeaders)
     val isHls = url.contains(".m3u8", ignoreCase = true)
     val mediaItem = if (isHls) {
         MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build()
@@ -226,6 +253,8 @@ fun ExoVideoPlayer(
     var activeTrackResolution by remember { mutableStateOf<String?>(null) }
     var networkTier by remember { mutableStateOf(NetworkSpeedTier.MEDIUM) }
     var triedBackupUrl by remember(channel?.id) { mutableStateOf(false) }
+    var triedHeaderFallback by remember(channel?.id) { mutableStateOf(false) }
+    var includeOriginHeaders by remember(channel?.id) { mutableStateOf(true) }
     var activeStreamUrl by remember(channel?.id, channel?.fastLink, channel?.baseLink) {
         mutableStateOf(channel?.resolvePrimaryUrl())
     }
@@ -388,18 +417,40 @@ fun ExoVideoPlayer(
                     return
                 }
 
+                val httpCause = generateSequence<Throwable>(error) { it.cause }
+                    .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+                    .firstOrNull()
+
+                if (httpCause != null && (httpCause.responseCode == 403 || httpCause.responseCode == 401) && !triedHeaderFallback) {
+                    val currentUrl = activeStreamUrl
+                    if (!currentUrl.isNullOrBlank()) {
+                        triedHeaderFallback = true
+                        includeOriginHeaders = !includeOriginHeaders
+                        localError = null
+                        localBuffering = true
+                        loadMediaUrl(exoPlayer, currentUrl, includeOriginHeaders)
+                        return
+                    }
+                }
+
                 val backup = channel?.resolveBackupUrl()
                 if (!triedBackupUrl && !backup.isNullOrBlank() && backup != activeStreamUrl) {
                     triedBackupUrl = true
+                    triedHeaderFallback = false
+                    includeOriginHeaders = true
                     activeStreamUrl = backup
                     localError = null
                     localBuffering = true
-                    loadMediaUrl(exoPlayer, backup)
+                    loadMediaUrl(exoPlayer, backup, includeOriginHeaders)
                     return
                 }
 
                 localBuffering = false
-                val msg = "Stream unavailable (${error.errorCodeName}). Tap Retry or switch channel."
+                val msg = if (httpCause != null && (httpCause.responseCode == 403 || httpCause.responseCode == 401)) {
+                    "Access denied (HTTP ${httpCause.responseCode}). Stream token expired or network-restricted — try Next Channel."
+                } else {
+                    "Stream unavailable (${error.errorCodeName}). Tap Retry or switch channel."
+                }
                 localError = msg
                 onError(msg)
             }
@@ -424,7 +475,7 @@ fun ExoVideoPlayer(
             availableQualities = emptyList()
             activeTrackResolution = null
             networkTier = detectNetworkSpeedTier(context, bandwidthMeter.bitrateEstimate)
-            loadMediaUrl(exoPlayer, url)
+            loadMediaUrl(exoPlayer, url, includeOriginHeaders)
         }
     }
 
@@ -879,6 +930,8 @@ fun ExoVideoPlayer(
                         onClick = {
                             localError = null
                             triedBackupUrl = false
+                            triedHeaderFallback = false
+                            includeOriginHeaders = true
                             activeStreamUrl = channel?.resolvePrimaryUrl()
                             reloadNonce++
                         },

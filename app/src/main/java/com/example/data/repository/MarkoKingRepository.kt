@@ -27,6 +27,9 @@ class MarkoKingRepository(
     val remote: InfinityFreeClient,
     val ipChecker: IpChecker
 ) {
+    private var lastRemoteHeartbeatAtMs = 0L
+    private var lastRemoteChannelId = ""
+
     val settingsFlow: Flow<UserSettings> = prefs.settingsFlow
     val allChannelsFlow: Flow<List<ChannelEntity>> = db.channelDao().observeAllChannels()
     val allUsersFlow: Flow<List<UserProfileEntity>> = db.userDao().observeAllUsers()
@@ -156,7 +159,11 @@ class MarkoKingRepository(
         )
 
         val settings = prefs.settingsFlow.first()
-        if (settings.serverUrl.isNotBlank()) {
+        val shouldPingRemote = settings.serverUrl.isNotBlank() &&
+            (channel.id != lastRemoteChannelId || (now - lastRemoteHeartbeatAtMs) >= 60_000L)
+        if (shouldPingRemote) {
+            lastRemoteHeartbeatAtMs = now
+            lastRemoteChannelId = channel.id
             val res = remote.sendHeartbeat(
                 baseUrl = settings.serverUrl,
                 userId = userId,

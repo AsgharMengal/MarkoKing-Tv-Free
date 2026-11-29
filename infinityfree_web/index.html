@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+    <link rel="icon" href="icon.png" type="image/png">
+    <link rel="apple-touch-icon" href="icon.png">
+    <link rel="manifest" href="manifest.json">
+    <title>MarkoKING Live Tv</title>
+    <link rel="stylesheet" href="https://cdn.plyr.io/3.7.8/plyr.css" />
+    <link href='https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css' rel='stylesheet'>
+    <link rel="stylesheet" href="style.css?v=5.0">
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
+</head>
+<body>
+
+    <div id="preloader">
+        <div class="loader-content">
+            <div class="tv-logo-container">
+                <img src="icon.png" alt="MarkoKING TV Logo" style="width: 100px; height: 100px; animation: pulseLogo 1.5s infinite alternate; border-radius: 20px;">
+            </div>
+            <h1 class="loader-title">MarkoKING TV</h1>
+            <div class="loader-progress-bar"><div id="loaderBar" class="progress-fill"></div></div>
+            <p id="loaderText" class="loader-status">Initializing System: 0%</p>
+        </div>
+    </div>
+
+    <div id="syncDataOverlay" class="welcome-overlay" style="z-index: 9999999; display:none; flex-direction:column; justify-content:center; align-items:center; background:rgba(0,0,0,0.95);">
+        <i class='bx bx-cloud-download bx-fade-down' style="font-size:80px; color:#00FFFF;"></i>
+        <h2 style="color:#00FFFF; margin:20px 0 10px 0;">Searching New Data...</h2>
+        <p style="color:#ccc; font-size:14px; max-width:80%; text-align:center; margin-bottom:20px;">Naye channels load karne ke liye thore MBs laazmi hain.</p>
+        <div style="width: 80%; max-width:300px; background: #333; height: 12px; border-radius: 10px; margin-bottom: 25px; overflow: hidden; border: 1px solid #555;">
+            <div id="syncProgressBar" style="width: 0%; height: 100%; background: #00FFFF; transition: 0.2s;"></div>
+        </div>
+        <button onclick="skipSync()" class="wel-btn btn-dl" style="background:#ffaa00; color:#000; border-radius: 30px; font-weight: bold; width: auto; padding: 10px 30px;"><i class='bx bx-skip-next-circle'></i> Skip (0MB Mode)</button>
+    </div>
+
+    <div id="networkModalOverlay" class="network-modal-overlay">
+        <div class="network-modal">
+            <h2><i class='bx bx-broadcast'></i> Select Your Network</h2>
+            <p>Aap konsa network use kar rahe hain?</p>
+            <div class="network-buttons">
+                <button class="net-btn jazz-btn" onclick="selectNetwork('jazz_tv')">Jazz TV User</button>
+                <button class="net-btn zong-btn" onclick="selectNetwork('zong_tv')">Zong TV User</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Admin Warning Banner -->
+    <div id="warningBanner" class="warning-banner" style="display:none;">
+        <div class="warning-banner-content">
+            <i class='bx bx-error-circle'></i>
+            <div>
+                <strong>Admin Warning:</strong>
+                <span id="warningBannerText"></span>
+            </div>
+        </div>
+        <button onclick="acknowledgeWarning()" class="warning-ack-btn">OK, Understood</button>
+    </div>
+
+    <!-- Blocked Account / IP Lock Screen -->
+    <div id="blockedOverlay" class="blocked-overlay" style="display:none;">
+        <div class="blocked-box">
+            <div class="error-icon-circle"><i class='bx bx-block'></i></div>
+            <h2>Access Restricted</h2>
+            <p id="blockedReasonText">Your account or IP address has been restricted by Admin.</p>
+            <div id="blockedIpLabel" class="ip-chip">Checking IP...</div>
+            <button onclick="showChatPopup(event, 'Please review my account block status.')" class="wel-btn btn-dl" style="width:100%; margin-top:15px;">
+                <i class='bx bx-message-dots'></i> Contact Admin
+            </button>
+        </div>
+    </div>
+
+    <div id="desktop-layout-wrapper">
+        <div id="fixed-header-section">
+            <header>
+                <div class="brand-logo">
+                    <img src="icon.png" alt="Logo" style="width: 26px; border-radius: 6px;">
+                    <span>MarkoKING Live Tv</span>
+                </div>
+                <div class="header-actions">
+                    <span id="sleepBadge" class="sleep-badge" style="display:none;" onclick="openSleepModal()">00:00</span>
+                    <button id="networkSwitcherBtn" class="smart-btn switch-btn"><i class='bx bx-transfer-alt'></i> <span id="currentNetworkText">Network</span></button>
+                    <button class="header-theme-btn desktop-only-btn" onclick="toggleTheaterMode()" title="Theater Mode (PC)"><i class='bx bx-desktop'></i></button>
+                    <button id="notifBellBtn" class="header-theme-btn" onclick="openNotifications(event)" style="position: relative;">
+                        <i class='bx bx-bell'></i>
+                        <span id="userNotifBadge" style="display:none; position:absolute; top:-4px; right:-4px; background:#ff0055; color:white; border-radius:50%; padding:2px 5px; font-size:10px; font-weight:bold;">0</span>
+                    </button>
+                    <div class="dropdown">
+                        <button class="header-menu-btn" onclick="toggleDropdown()"><i class='bx bx-dots-vertical-rounded'></i></button>
+                        <div id="headerDropdown" class="dropdown-content">
+                            <a href="#" onclick="openSleepModal(event)"><i class='bx bx-timer'></i> Sleep Timer</a>
+                            <a href="#" onclick="toggleTheme(event)"><i class='bx bx-moon'></i> Dark/Light Mode</a>
+                            <a href="#" onclick="showChatPopup(event, '')"><i class='bx bx-message-dots'></i> Feedback & Chat</a>
+                            <a href="#" onclick="installPWA()"><i class='bx bx-mobile-vibration'></i> Install App</a>
+                            <a href="https://whatsapp.com/channel/0029VbBJZvC5Ui2OhMKedO3m" target="_blank"><i class='bx bxl-whatsapp'></i> WhatsApp Channel</a>
+                            <a href="#" onclick="openDownloadLink(event)"><i class='bx bxs-download'></i> Download APK</a>
+                            <a href="#" onclick="shareApp(event)"><i class='bx bx-share-alt'></i> Share App</a>
+                            <a href="#" onclick="showAboutPopup(event)"><i class='bx bx-info-circle'></i> Account & IP Info</a>
+                            <a href="#" onclick="promptUpdate(event)" style="color: #00FFFF;"><i class='bx bx-refresh'></i> Update App Data</a>
+                            <a href="admin.php" target="_blank" style="color: #FFAA00;"><i class='bx bx-shield-quarter'></i> Admin Panel</a>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <div class="fixed-content-wrapper">
+                <div class="video-player-container" id="videoPlayerContainer">
+                    <video id="mainPlayer" playsinline controls preload="auto" autoplay></video>
+                </div>
+                <div class="scrolling-note-container">
+                    <div class="scrolling-note">
+                        Welcome to MarkoKING TV! Enjoy Free Live Sports &amp; TV Channels on PC &amp; Mobile. Shortcuts: Space (Play/Pause) &bull; F (Fullscreen) &bull; M (Mute) &bull; Up/Down (Switch Channel)
+                    </div>
+                </div>
+                <div class="category-nav-container">
+                    <div class="category-nav" id="categoryNav"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="container" id="scrollableContent">
+            <div class="section-header" style="display: flex; align-items: center; justify-content: space-between; padding-right: 15px;">
+                <h2 class="channel-list-title"><i class='bx bx-category'></i> <span id="categoryTitleText">Channels</span></h2>
+                <div class="search-container" style="position: relative;">
+                    <input type="text" id="channelSearch" placeholder="Search channel..." onkeyup="searchChannels()" style="padding: 6px 30px 6px 12px; border-radius: 20px; border: 1px solid var(--primary-color); background: var(--input-bg); color: var(--text-light); outline: none; width: 150px; font-size: 12px;">
+                    <i class='bx bx-search' style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--primary-color);"></i>
+                </div>
+            </div>
+
+            <div class="channel-grid" id="channelGrid"></div>
+
+            <div class="channel-end-buttons">
+                <button class="modal-btn btn-install" onclick="installPWA()"><i class='bx bx-mobile'></i> Install</button>
+                <a href="#" onclick="openDownloadLink(event)" class="modal-btn admin-btn"><i class='bx bxs-download'></i> Download</a>
+                <a href="https://whatsapp.com/channel/0029VbBJZvC5Ui2OhMKedO3m" target="_blank" class="modal-btn whatsapp-btn"><i class='bx bxl-whatsapp'></i> WhatsApp</a>
+            </div>
+        </div>
+    </div>
+
+    <div id="fullscreenUI" style="display: none;">
+        <div id="brightnessOverlay" class="brightness-overlay"></div>
+        <div class="mx-top-bar" id="mxTopBar">
+            <div class="mx-title">
+                <i class='bx bx-left-arrow-alt' onclick="exitFullscreen()"></i>
+                <i class='bx bx-list-ul' onclick="toggleFsChannelList()" style="margin-left: 15px; font-size: 26px; cursor: pointer;" title="Channel List"></i>
+                <span id="mxChannelName" style="margin-left: 10px; display: none;">Channel Name</span>
+            </div>
+            <div class="mx-icons"><i class='bx bx-timer' onclick="openSleepModal(event)" title="Sleep Timer"></i></div>
+        </div>
+        <div id="fsChannelNameOverlay" class="fs-channel-name-overlay"></div>
+        <div id="fsChannelListOverlay" class="fs-channel-list-overlay">
+            <div class="fs-list-header">Live Channels <i class='bx bx-x' onclick="toggleFsChannelList()"></i></div>
+            <div id="fsChannelListItems" class="fs-channel-list-items"></div>
+        </div>
+        <div id="gestureIndicator" class="gesture-indicator" style="display: none;">
+            <i id="gestureIcon" class='bx bx-volume-full'></i><span id="gestureText">50%</span>
+        </div>
+        <div class="smart-controls-overlay" id="smartControlsOverlay">
+            <button class="tool-btn" id="cropBtn" title="Crop/Fit Screen"><i class='bx bx-crop'></i></button>
+            <button class="tool-btn" id="pipBtn" title="Picture-in-Picture"><i class='bx bx-windows'></i></button>
+            <button class="tool-btn quality-toggle-btn" id="qualityToggleBtn" title="Video Quality"><i class='bx bx-cog'></i></button>
+        </div>
+        <div class="quality-controls-container" id="qualityControls" style="display: none;"></div>
+        <div class="premium-loader-overlay" id="premiumLoaderOverlay">
+            <div class="premium-spinner"></div>
+            <div class="loading-caption" id="loadingPercentText" style="color:#00FFFF; font-weight:bold; margin-top:10px; font-size: 16px;">Loading... 0%</div>
+        </div>
+    </div>
+
+    <div id="toast-container"></div>
+    <div id="custom-error-overlay"></div>
+
+    <div id="custom-error-popup">
+        <div class="error-icon-circle"><i class='bx bx-wifi-off' id="error-icon"></i></div>
+        <h3 id="error-title">Connection Lost</h3>
+        <p id="error-message">Please check your internet settings.</p>
+        <button id="error-retry-btn" class="modal-btn error-btn">Try Again <i class='bx bx-refresh'></i></button>
+    </div>
+
+    <div id="bigWifiBlink" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); z-index:99999; text-align:center;">
+        <i class='bx bx-wifi-2 bx-flashing' style="font-size: 90px; color:#ff0055; text-shadow: 0 0 20px #ff0055;"></i>
+        <h2 style="font-size:22px; margin-top:10px; color:#fff; text-shadow: 0 0 10px #ff0055;">Network Slow!</h2>
+    </div>
+
+    <!-- Sleep Timer Overlay -->
+    <div id="sleepOverlay" class="welcome-overlay">
+        <div class="welcome-popup" style="max-width:340px;">
+            <button class="close-welcome" onclick="closeSleepModal()"><i class='bx bx-x'></i></button>
+            <h2 class="welcome-title" style="color:var(--primary-color);"><i class='bx bx-timer'></i> SLEEP TIMER</h2>
+            <p style="color:#ccc; font-size:12px; margin-bottom:15px;">Playback khud band karne ke liye timer select karein.</p>
+            <div class="sleep-grid">
+                <button class="cute-btn no-btn" onclick="setSleepTimer(0)">Off</button>
+                <button class="cute-btn yes-btn" onclick="setSleepTimer(15)">15 Min</button>
+                <button class="cute-btn yes-btn" onclick="setSleepTimer(30)">30 Min</button>
+                <button class="cute-btn yes-btn" onclick="setSleepTimer(60)">60 Min</button>
+                <button class="cute-btn yes-btn" onclick="setSleepTimer(90)">90 Min</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="notifPanelOverlay" class="welcome-overlay">
+        <div class="welcome-popup" style="max-height: 80vh; display: flex; flex-direction: column; width: 90%; max-width: 400px; padding: 20px;">
+            <button class="close-welcome" onclick="closeNotifications()"><i class='bx bx-x'></i></button>
+            <h2 class="welcome-title" style="color: var(--primary-color); font-size: 22px; margin-bottom: 5px;"><i class='bx bx-bell'></i> Notifications</h2>
+            <p style="color: #ccc; font-size: 12px; margin-bottom: 15px;">App updates aur messages ki list. Open karne ke liye click karein.</p>
+            <div id="notifListContainer" style="flex: 1; overflow-y: auto; text-align: left;"></div>
+        </div>
+    </div>
+
+    <div id="updatePopup" class="cute-popup" style="border-color: #00FFFF; display: none;">
+        <div class="popup-icon-pulse" style="color: #00FFFF; border-color: #00FFFF;"><i class='bx bx-refresh'></i></div>
+        <h3 style="color: #00FFFF;">Naya Update Aagaya Hai!</h3>
+        <p style="color: #fff; font-size: 14px; margin-bottom: 15px; text-align: left;">
+            Naye channels aur data load karne ke liye update karein.<br><br>
+            <b style="color: #ff0055;">Zaroori Note:</b> Hamara TV App Jazz aur Zong sim par <b>0 MB</b> par chalta hai, lekin naya update lene ke liye aapke paas thora sa Internet Data (MBs) hona zaroori hai.
+        </p>
+        <div class="cute-btn-group">
+            <button class="cute-btn yes-btn" onclick="executeUpdate()"><i class='bx bx-cloud-download'></i> Update Karo</button>
+            <button class="cute-btn no-btn" onclick="closeUpdatePopup()"><i class='bx bx-x'></i> Cancel</button>
+        </div>
+    </div>
+
+    <div id="slow-net-popup" class="cute-popup">
+        <div class="popup-icon-pulse"><i class='bx bx-tachometer'></i></div>
+        <h3>Network Slow Hai!</h3>
+        <p>Video ruk rahi hai. Kya aap <b>Fast Mode</b> lagana chahte hain?</p>
+        <label class="dont-show-label"><input type="checkbox" id="dontShowAgainCb"> Don't show again</label>
+        <div class="cute-btn-group">
+            <button class="cute-btn yes-btn" onclick="acceptFastMode()"><i class='bx bx-bolt-circle'></i> Haan, Lagao</button>
+            <button class="cute-btn no-btn" onclick="declineFastMode()"><i class='bx bx-slider-alt'></i> Nahi, Quality badlo</button>
+        </div>
+    </div>
+
+    <div id="adminMsgPopup" class="cute-popup" style="border-color: var(--primary-color); width: 90%; max-width: 400px; padding: 20px;">
+        <button class="close-welcome" onclick="closeAdminPopup()" style="position: absolute; right: 5px; top: 5px; background: transparent;"><i class='bx bx-x' style="color: white; font-size: 24px;"></i></button>
+        <div class="popup-icon-pulse" style="color: var(--primary-color); border-color: var(--primary-color); margin-top: 10px; width: 50px; height: 50px; font-size: 25px;"><i class='bx bx-bell'></i></div>
+        <h3 style="color: var(--primary-color); font-size:18px;">Admin Message</h3>
+        <div style="max-height: 50vh; overflow-y: auto; overflow-x: hidden; padding-right: 5px; margin-bottom: 10px; text-align: left;">
+            <div id="adminPopupMedia" style="margin-bottom: 10px; width: 100%; display: none;"></div>
+            <p id="adminMsgText" style="color: #fff; font-size: 14px; margin-bottom: 10px; line-height: 1.5;"></p>
+            <div id="adminPopupLink"></div>
+        </div>
+        <div style="background: rgba(0,0,0,0.4); padding: 10px; border-radius: 10px; border: 1px solid #444;">
+            <input type="hidden" id="currentPopupId">
+            <input type="text" id="quickReplyInput" class="account-input" placeholder="Type reply to admin..." style="margin-bottom: 8px; padding: 8px; font-size: 13px;">
+            <button class="cute-btn yes-btn" id="appReplyBtn" onclick="sendQuickReply()" style="background: var(--primary-color); color: #000; padding: 8px;"><i class='bx bx-send'></i> Send Reply</button>
+        </div>
+    </div>
+
+    <div id="chatOverlay" class="welcome-overlay">
+        <div class="welcome-popup">
+            <button class="close-welcome" onclick="closeChatPopup()"><i class='bx bx-x'></i></button>
+            <h2 class="welcome-title" style="color: var(--primary-color); font-size: 24px;">Support &amp; Chat</h2>
+            <p style="color:#ccc; font-size:12px; margin-bottom:15px;">Admin se direct baat karein ya channel add karwayein.</p>
+            <div id="chatHistory" style="height: 180px; overflow-y: auto; background: var(--input-bg); border: 1px solid var(--border-color); margin-bottom: 15px; border-radius: 10px; padding: 10px; text-align: left; font-size: 13px; color: var(--text-light);">
+                <div style="text-align: center; color: #888;">No messages yet.</div>
+            </div>
+            <input type="text" id="chatWaInput" class="account-input" placeholder="WhatsApp Number (Optional)" style="margin-bottom: 10px; padding: 10px; font-size: 13px;">
+            <textarea id="chatMsgInput" class="account-input" placeholder="Type your message here..." style="height: 60px; margin-bottom: 10px; padding: 10px; font-size: 13px; resize: none;"></textarea>
+            <button class="wel-btn btn-dl" id="appChatSendBtn" onclick="sendChat()" style="width:100%; border-radius: 30px; font-size: 15px;">Send Message <i class='bx bx-send'></i></button>
+        </div>
+    </div>
+
+    <!-- Account Creation Overlay with Live IP Check -->
+    <div id="accountOverlay" class="welcome-overlay">
+        <div class="welcome-popup">
+            <img src="icon.png" alt="Logo" style="width: 70px; border-radius: 15px; margin-bottom: 10px;">
+            <h2 class="welcome-title">CREATE ACCOUNT</h2>
+            <h1 class="welcome-brand">MarkoKING TV</h1>
+            <p style="color:#ccc; margin-bottom:12px; font-size:13px;">Account banane ke liye apna naam likhein. Aapka IP address automatically verify kiya jayega.</p>
+            <div id="accountIpBadge" class="ip-chip" style="margin-bottom: 14px;"><i class='bx bx-shield-alt-2'></i> Verifying IP Address...</div>
+            <input type="text" id="userNameInput" class="account-input" placeholder="Aapka Naam..." style="margin-bottom: 10px;">
+            <input type="text" id="userWaInput" class="account-input" placeholder="WhatsApp Number (Optional)" style="margin-bottom: 16px;">
+            <button id="createAccBtn" class="wel-btn btn-dl" onclick="saveUserAccount()" style="width:100%; border-radius: 30px;">Verify IP &amp; Continue <i class='bx bx-right-arrow-alt'></i></button>
+        </div>
+    </div>
+
+    <div id="welcomeOverlay" class="welcome-overlay">
+        <div id="welcomePopup" class="welcome-popup">
+            <button class="close-welcome" onclick="closeWelcomePopup()"><i class='bx bx-x'></i></button>
+            <img src="icon.png" alt="Logo" style="width: 60px; border-radius: 15px; margin-bottom: 5px;">
+            <h2 class="welcome-title">WELCOME</h2>
+            <h1 class="welcome-brand">MarkoKING TV</h1>
+            <div class="user-count-display" style="background: rgba(0, 255, 255, 0.1); color: var(--primary-color); padding: 8px 15px; border-radius: 20px; font-size: 14px; font-weight: bold; margin-bottom: 10px; display: inline-block;"></div>
+            <p id="welcomeUserDisplay" style="color: #fff; font-size: 14px; margin-bottom: 15px; font-weight: bold;"></p>
+            <div class="welcome-instructions">
+                <h3>App Use Karne Ka Tarika (PC &amp; Mobile):</h3>
+                <ul>
+                    <li><i class='bx bx-check-circle'></i> <b>Volume &amp; Light:</b> Video par left side swipe karein brightness, aur right side volume ke liye.</li>
+                    <li><i class='bx bx-check-circle'></i> <b>PC Shortcuts:</b> Space (Play/Pause), F (Fullscreen), M (Mute), Up/Down (Next/Prev Channel).</li>
+                    <li><i class='bx bx-check-circle'></i> <b>Favorites &amp; Sleep:</b> Channels par star lagayein aur header menu se Sleep Timer set karein.</li>
+                    <li><i class='bx bx-check-circle'></i> <b>Auto Quality:</b> Gear icon (<i class='bx bx-cog'></i>) se speed ke hisaab se quality set karein.</li>
+                </ul>
+            </div>
+            <div class="welcome-buttons" id="welcomeBtnGroup">
+                <button class="wel-btn btn-install" onclick="installPWA()"><i class='bx bx-mobile'></i> Install App</button>
+                <a href="#" onclick="openDownloadLink(event)" class="wel-btn btn-dl"><i class='bx bxs-download'></i> Download</a>
+                <a href="https://whatsapp.com/channel/0029VbBJZvC5Ui2OhMKedO3m" target="_blank" class="wel-btn btn-wa"><i class='bx bxl-whatsapp'></i> WhatsApp</a>
+                <button class="wel-btn btn-sh" onclick="shareApp(event)"><i class='bx bx-share-alt'></i> Share</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="aboutOverlay" class="welcome-overlay">
+        <div id="aboutPopup" class="welcome-popup">
+            <button class="close-welcome" onclick="closeAboutPopup()"><i class='bx bx-x'></i></button>
+            <img src="icon.png" alt="Logo" style="width: 60px; border-radius: 15px; margin-bottom: 5px;">
+            <h2 class="welcome-title" style="color: var(--primary-color);">ACCOUNT &amp; IP</h2>
+            <h1 class="welcome-brand">MarkoKING TV</h1>
+            <div class="user-count-display" style="background: rgba(0, 255, 255, 0.1); color: var(--primary-color); padding: 8px 15px; border-radius: 20px; font-size: 14px; font-weight: bold; margin-bottom: 10px; display: inline-block;"></div>
+            <p id="aboutUsername" style="color: #fff; font-size: 15px; margin-bottom: 8px;"><i class='bx bx-user'></i> Username: <b>Guest</b></p>
+            <p id="aboutTelemetry" style="color: #00FFFF; font-size: 12px; margin-bottom: 16px; font-family: monospace;">IP: Checking... | Watch Time: 00s</p>
+            <div class="welcome-buttons">
+                <button class="wel-btn btn-install" onclick="installPWA()"><i class='bx bx-mobile'></i> Install App</button>
+                <a href="admin.php" target="_blank" class="wel-btn btn-dl"><i class='bx bx-shield-quarter'></i> Admin Panel</a>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+    <script src="https://cdn.plyr.io/3.7.8/plyr.js"></script>
+    <script src="app.js?v=5.0"></script>
+</body>
+</html>

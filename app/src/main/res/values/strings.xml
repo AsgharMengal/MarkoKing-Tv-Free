@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">MarkoKING TV</string>
+    <string name="tagline_ticker">Welcome to MarkoKING TV! Enjoy Free Live Sports, News &amp; Pakistani TV Channels on Mobile, Tablet &amp; PC Mode. Powered by MarkoKING.</string>
+    <string name="select_network_title">Select Your Network</string>
+    <string name="select_network_subtitle">Choose your streaming network mode for optimized channels</string>
+    <string name="jazz_tv_user">Jazz TV Mode</string>
+    <string name="zong_tv_user">Zong TV Mode</string>
+    <string name="create_account_title">Create Account</string>
+    <string name="create_account_subtitle">Enter your name to join MarkoKING TV. Your device IP is verified for account security.</string>
+    <string name="account_blocked_title">Account Restricted</string>
+    <string name="admin_warning_title">Admin Warning</string>
+    <string name="admin_panel_title">Admin Control Center</string>
+    <string name="infinityfree_sync_title">InfinityFree Server Sync</string>
+    <string name="no_channels_found">No channels matched your search</string>
+</resources>

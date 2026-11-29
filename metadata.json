@@ -1,0 +1,6 @@
+{
+  "name": "MarkoKING TV",
+  "description": "Live TV streaming platform with adaptive PC & mobile layout, IP-verified accounts, real-time watch-time tracking, admin control panel, and InfinityFree hosting backend.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

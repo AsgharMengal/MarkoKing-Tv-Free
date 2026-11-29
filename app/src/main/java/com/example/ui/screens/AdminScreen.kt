@@ -930,8 +930,8 @@ private fun AdminInfinityFreeTab(uiState: AdminUiState, viewModel: AdminViewMode
                     Text("InfinityFree Free Hosting Setup Guide", style = MaterialTheme.typography.titleMedium, color = NeonAmber)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "1. Open the 'infinityfree_web' folder in your project.\n" +
-                            "2. Upload all files (index.html, app.js, style.css, admin.php, api.php, config.php, channels.json, users.json, chats.json, popups.json, settings.json, blocked_ips.json, watch_logs.json, manifest.json, sw.js, icon.png) into InfinityFree File Manager -> htdocs/.\n" +
+                        "1. Find the 'infinityfree_web' folder at the project root (in AI Studio's left File Explorer, or download via Menu -> Export as ZIP and extract).\n" +
+                            "2. Upload all 16 files inside 'infinityfree_web/' (index.html, app.js, style.css, admin.php, api.php, config.php, channels.json, users.json, chats.json, popups.json, settings.json, blocked_ips.json, watch_logs.json, manifest.json, sw.js, icon.png) into InfinityFree File Manager -> htdocs/.\n" +
                             "3. No MySQL database setup is required — the PHP API uses file-locked JSON storage that works immediately on InfinityFree free plans.\n" +
                             "4. Open $DEFAULT_INFINITYFREE_URL on PC or Mobile for the web TV player, and $DEFAULT_INFINITYFREE_URL/admin.php for the web Admin Panel.\n" +
                             "5. This Android app connects to $DEFAULT_INFINITYFREE_URL/api.php out of the box.",

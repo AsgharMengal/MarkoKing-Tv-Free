@@ -17,36 +17,26 @@ data class ChannelEntity(
     val lastWatchedAt: Long = 0L,
     val totalChannelWatchSeconds: Long = 0L
 ) {
-    fun resolveQualityUrls(): Map<String, String> {
-        val map = linkedMapOf<String, String>()
-        val base = baseLink.trim()
+    fun resolvePrimaryUrl(): String? {
         val fast = fastLink.trim()
-
-        if (base.isNotEmpty()) {
-            if (!base.endsWith(".m3u8", ignoreCase = true)) {
-                map["High (HD)"] = "${base}H/chunks.m3u8"
-                map["Normal"] = "${base}M/chunks.m3u8"
-                map["Low"] = "${base}L/chunks.m3u8"
-            } else {
-                map["High (HD)"] = base
-                map["Normal"] = base
-            }
+        val base = baseLink.trim()
+        return when {
+            fast.isNotEmpty() -> fast
+            base.isNotEmpty() -> if (base.endsWith(".m3u8", ignoreCase = true) || base.endsWith(".mp4", ignoreCase = true)) base else "${base}M/chunks.m3u8"
+            else -> null
         }
-        if (fast.isNotEmpty()) {
-            map["Fast Mode"] = fast
-            if (map.isEmpty()) {
-                map["Auto"] = fast
-            }
-        }
-        return map
     }
 
-    fun resolveBestUrl(quality: String): String? {
-        val urls = resolveQualityUrls()
-        return when (quality) {
-            "Auto" -> urls["Fast Mode"] ?: urls["High (HD)"] ?: urls["Normal"] ?: urls.values.firstOrNull()
-            else -> urls[quality] ?: urls.values.firstOrNull()
+    fun resolveBackupUrl(): String? {
+        val primary = resolvePrimaryUrl()
+        val base = baseLink.trim()
+        val fast = fastLink.trim()
+        val candidate = when {
+            base.isNotEmpty() -> if (base.endsWith(".m3u8", ignoreCase = true) || base.endsWith(".mp4", ignoreCase = true)) base else "${base}M/chunks.m3u8"
+            fast.isNotEmpty() -> fast
+            else -> null
         }
+        return candidate?.takeIf { it != primary }
     }
 }
 

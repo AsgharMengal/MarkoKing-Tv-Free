@@ -9,7 +9,7 @@
     <title>MarkoKING Live Tv</title>
     <link rel="stylesheet" href="https://cdn.plyr.io/3.7.8/plyr.css" />
     <link href='https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css' rel='stylesheet'>
-    <link rel="stylesheet" href="style.css?v=5.0">
+    <link rel="stylesheet" href="style.css?v=5.1">
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
 </head>
 <body>
@@ -123,7 +123,7 @@
             <div class="section-header" style="display: flex; align-items: center; justify-content: space-between; padding-right: 15px;">
                 <h2 class="channel-list-title"><i class='bx bx-category'></i> <span id="categoryTitleText">Channels</span></h2>
                 <div class="search-container" style="position: relative;">
-                    <input type="text" id="channelSearch" placeholder="Search channel..." onkeyup="searchChannels()" style="padding: 6px 30px 6px 12px; border-radius: 20px; border: 1px solid var(--primary-color); background: var(--input-bg); color: var(--text-light); outline: none; width: 150px; font-size: 12px;">
+                    <input type="text" id="channelSearch" placeholder="Search channel..." oninput="searchChannels()" style="padding: 6px 30px 6px 12px; border-radius: 20px; border: 1px solid var(--primary-color); background: var(--input-bg); color: var(--text-light); outline: none; width: 150px; font-size: 12px;">
                     <i class='bx bx-search' style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--primary-color);"></i>
                 </div>
             </div>
@@ -178,11 +178,6 @@
         <button id="error-retry-btn" class="modal-btn error-btn">Try Again <i class='bx bx-refresh'></i></button>
     </div>
 
-    <div id="bigWifiBlink" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%, -50%); z-index:99999; text-align:center;">
-        <i class='bx bx-wifi-2 bx-flashing' style="font-size: 90px; color:#ff0055; text-shadow: 0 0 20px #ff0055;"></i>
-        <h2 style="font-size:22px; margin-top:10px; color:#fff; text-shadow: 0 0 10px #ff0055;">Network Slow!</h2>
-    </div>
-
     <!-- Sleep Timer Overlay -->
     <div id="sleepOverlay" class="welcome-overlay">
         <div class="welcome-popup" style="max-width:340px;">
@@ -218,17 +213,6 @@
         <div class="cute-btn-group">
             <button class="cute-btn yes-btn" onclick="executeUpdate()"><i class='bx bx-cloud-download'></i> Update Karo</button>
             <button class="cute-btn no-btn" onclick="closeUpdatePopup()"><i class='bx bx-x'></i> Cancel</button>
-        </div>
-    </div>
-
-    <div id="slow-net-popup" class="cute-popup">
-        <div class="popup-icon-pulse"><i class='bx bx-tachometer'></i></div>
-        <h3>Network Slow Hai!</h3>
-        <p>Video ruk rahi hai. Kya aap <b>Fast Mode</b> lagana chahte hain?</p>
-        <label class="dont-show-label"><input type="checkbox" id="dontShowAgainCb"> Don't show again</label>
-        <div class="cute-btn-group">
-            <button class="cute-btn yes-btn" onclick="acceptFastMode()"><i class='bx bx-bolt-circle'></i> Haan, Lagao</button>
-            <button class="cute-btn no-btn" onclick="declineFastMode()"><i class='bx bx-slider-alt'></i> Nahi, Quality badlo</button>
         </div>
     </div>
 
@@ -290,7 +274,7 @@
                     <li><i class='bx bx-check-circle'></i> <b>Volume &amp; Light:</b> Video par left side swipe karein brightness, aur right side volume ke liye.</li>
                     <li><i class='bx bx-check-circle'></i> <b>PC Shortcuts:</b> Space (Play/Pause), F (Fullscreen), M (Mute), Up/Down (Next/Prev Channel).</li>
                     <li><i class='bx bx-check-circle'></i> <b>Favorites &amp; Sleep:</b> Channels par star lagayein aur header menu se Sleep Timer set karein.</li>
-                    <li><i class='bx bx-check-circle'></i> <b>Auto Quality:</b> Gear icon (<i class='bx bx-cog'></i>) se speed ke hisaab se quality set karein.</li>
+                    <li><i class='bx bx-check-circle'></i> <b>Adaptive Auto Quality:</b> Player aapke network ki speed ke hisaab se khud quality adjust karta hai (ya Gear icon <i class='bx bx-cog'></i> se select karein).</li>
                 </ul>
             </div>
             <div class="welcome-buttons" id="welcomeBtnGroup">
@@ -320,6 +304,6 @@
 
     <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
     <script src="https://cdn.plyr.io/3.7.8/plyr.js"></script>
-    <script src="app.js?v=5.0"></script>
+    <script src="app.js?v=5.1"></script>
 </body>
 </html>

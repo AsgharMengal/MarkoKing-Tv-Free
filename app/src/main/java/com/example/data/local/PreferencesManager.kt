@@ -44,7 +44,7 @@ class PreferencesManager(private val context: Context) {
             isDarkTheme = prefs[Keys.IS_DARK_THEME] ?: true,
             activeUserId = prefs[Keys.ACTIVE_USER_ID] ?: "",
             appVersion = prefs[Keys.APP_VERSION] ?: "5.0",
-            qualityMode = prefs[Keys.QUALITY_MODE] ?: "Auto",
+            qualityMode = (prefs[Keys.QUALITY_MODE] ?: "Auto").let { if (it.equals("Fast Mode", ignoreCase = true)) "Auto" else it },
             aspectMode = prefs[Keys.ASPECT_MODE] ?: "FIT",
             adminPassword = prefs[Keys.ADMIN_PASSWORD] ?: "na0314",
             welcomeShown = prefs[Keys.WELCOME_SHOWN] ?: false

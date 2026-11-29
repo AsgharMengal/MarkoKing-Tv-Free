@@ -438,8 +438,8 @@ foreach ($chatsData as $c) {
                     <option value="others">Others</option>
                 </select>
                 <input type="text" name="ch_logo" id="ch_logo" placeholder="Logo URL" required>
-                <input type="text" name="ch_fast" id="ch_fast" placeholder="HLS Stream URL (.m3u8)">
-                <input type="text" name="ch_base" id="ch_base" placeholder="Base Link (Optional)">
+                <input type="text" name="ch_fast" id="ch_fast" placeholder="Primary Stream URL (.m3u8 / .mp4)">
+                <input type="text" name="ch_base" id="ch_base" placeholder="Backup Stream URL (Optional)">
             </div>
             <button type="submit" name="save_channel" class="btn-green">Save Channel</button>
             <button type="button" onclick="resetChannelForm()" style="background:#334155; color:#fff;">Reset Form</button>

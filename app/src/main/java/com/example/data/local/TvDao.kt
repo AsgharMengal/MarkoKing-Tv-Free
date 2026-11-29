@@ -14,8 +14,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ChannelDao {
-    @Query("SELECT * FROM channels ORDER BY lastWatchedAt DESC, sortOrder ASC, name ASC")
+    @Query("SELECT * FROM channels ORDER BY sortOrder ASC, name ASC")
     fun observeAllChannels(): Flow<List<ChannelEntity>>
+
+    @Query("SELECT * FROM channels")
+    suspend fun getAllSnapshot(): List<ChannelEntity>
 
     @Query("SELECT COUNT(*) FROM channels")
     suspend fun countChannels(): Int

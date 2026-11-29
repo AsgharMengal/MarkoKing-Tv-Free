@@ -1,7 +1,10 @@
 package com.example.ui.components
 
 import android.app.Activity
+import android.content.Context
 import android.content.pm.ActivityInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -31,8 +34,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
@@ -56,6 +59,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,6 +67,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,6 +80,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,19 +88,99 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.data.model.AspectResizeMode
 import com.example.data.model.ChannelEntity
 import com.example.data.model.formatDuration
 import kotlinx.coroutines.delay
+
+private data class PlayerVideoQuality(
+    val label: String,
+    val height: Int,
+    val bitrate: Int,
+    val trackGroup: TrackGroup,
+    val trackIndex: Int
+)
+
+private enum class NetworkSpeedTier(val label: String) {
+    HIGH("Fast Net"),
+    MEDIUM("Balanced Net"),
+    LOW("Low-Data Net")
+}
+
+private fun detectNetworkSpeedTier(context: Context, estimatedBitrateBps: Long): NetworkSpeedTier {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+    val downKbps = caps?.linkDownstreamBandwidthKbps ?: 0
+    val isWifiOrEthernet = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
+        caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+
+    if (estimatedBitrateBps > 0L) {
+        return when {
+            estimatedBitrateBps >= 2_500_000L -> NetworkSpeedTier.HIGH
+            estimatedBitrateBps >= 950_000L -> NetworkSpeedTier.MEDIUM
+            else -> NetworkSpeedTier.LOW
+        }
+    }
+    return when {
+        isWifiOrEthernet || downKbps >= 8_000 -> NetworkSpeedTier.HIGH
+        downKbps in 2_000..7_999 -> NetworkSpeedTier.MEDIUM
+        downKbps in 1..1_999 -> NetworkSpeedTier.LOW
+        else -> NetworkSpeedTier.MEDIUM
+    }
+}
+
+@OptIn(UnstableApi::class)
+private fun buildHttpDataSourceFactory(): DefaultHttpDataSource.Factory {
+    return DefaultHttpDataSource.Factory()
+        .setUserAgent(
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        )
+        .setConnectTimeoutMs(12_000)
+        .setReadTimeoutMs(15_000)
+        .setAllowCrossProtocolRedirects(true)
+        .setKeepPostFor302Redirects(true)
+}
+
+@OptIn(UnstableApi::class)
+private fun loadMediaUrl(exoPlayer: ExoPlayer, url: String) {
+    val dataSourceFactory = buildHttpDataSourceFactory()
+    val isHls = url.contains(".m3u8", ignoreCase = true)
+    val mediaItem = if (isHls) {
+        MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build()
+    } else {
+        MediaItem.fromUri(url)
+    }
+    val mediaSource = if (isHls) {
+        HlsMediaSource.Factory(dataSourceFactory)
+            .setAllowChunklessPreparation(true)
+            .createMediaSource(mediaItem)
+    } else {
+        DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(mediaItem)
+    }
+    exoPlayer.setMediaSource(mediaSource)
+    exoPlayer.prepare()
+    exoPlayer.playWhenReady = true
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -105,6 +191,7 @@ fun ExoVideoPlayer(
     aspectMode: AspectResizeMode,
     isFullscreen: Boolean,
     isBlocked: Boolean,
+    shouldAutoPlay: Boolean,
     sessionWatchSeconds: Long,
     sleepTimerRemainingSec: Long,
     onPlayingChanged: (Boolean) -> Unit,
@@ -126,7 +213,7 @@ fun ExoVideoPlayer(
     var controlsLocked by remember { mutableStateOf(false) }
     var showQualityMenu by remember { mutableStateOf(false) }
     var showFsChannelDrawer by remember { mutableStateOf(false) }
-    var brightnessDim by remember { mutableFloatStateOf(0f) } // 0 = bright, 0.75 = dim
+    var brightnessDim by remember { mutableFloatStateOf(0f) }
     var volumeLevel by remember { mutableFloatStateOf(1f) }
     var gestureHudText by remember { mutableStateOf<String?>(null) }
     var gestureIsBrightness by remember { mutableStateOf(false) }
@@ -134,15 +221,81 @@ fun ExoVideoPlayer(
     var localError by remember { mutableStateOf<String?>(null) }
     var localPlaying by remember { mutableStateOf(false) }
 
-    val streamUrl = remember(channel?.id, qualityMode) {
-        channel?.resolveBestUrl(qualityMode)
+    var availableQualities by remember { mutableStateOf<List<PlayerVideoQuality>>(emptyList()) }
+    var activeTrackResolution by remember { mutableStateOf<String?>(null) }
+    var networkTier by remember { mutableStateOf(NetworkSpeedTier.MEDIUM) }
+    var triedBackupUrl by remember(channel?.id) { mutableStateOf(false) }
+    var activeStreamUrl by remember(channel?.id, channel?.fastLink, channel?.baseLink) {
+        mutableStateOf(channel?.resolvePrimaryUrl())
+    }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+
+    val bandwidthMeter = remember(context) {
+        DefaultBandwidthMeter.Builder(context)
+            .setResetOnNetworkTypeChange(true)
+            .build()
     }
 
-    val exoPlayer = remember(context) {
-        ExoPlayer.Builder(context).build().apply {
-            playWhenReady = true
-            volume = 1f
+    val trackSelector = remember(context) {
+        DefaultTrackSelector(context, AdaptiveTrackSelection.Factory())
+    }
+
+    val exoPlayer = remember(context, trackSelector, bandwidthMeter) {
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(6_000, 24_000, 1_200, 2_500)
+            .build()
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+        ExoPlayer.Builder(context)
+            .setTrackSelector(trackSelector)
+            .setBandwidthMeter(bandwidthMeter)
+            .setLoadControl(loadControl)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+            .apply {
+                playWhenReady = true
+                volume = 1f
+            }
+    }
+
+    // Apply player-native Auto adaptive bitrate OR user-selected track resolution
+    LaunchedEffect(qualityMode, availableQualities, networkTier) {
+        val builder = trackSelector.buildUponParameters()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+
+        if (qualityMode == "Auto" || qualityMode.isBlank()) {
+            when (networkTier) {
+                NetworkSpeedTier.HIGH -> {
+                    builder.clearVideoSizeConstraints()
+                    builder.setMaxVideoBitrate(Int.MAX_VALUE)
+                }
+                NetworkSpeedTier.MEDIUM -> {
+                    builder.setMaxVideoSize(1280, 720)
+                    builder.setMaxVideoBitrate(2_500_000)
+                }
+                NetworkSpeedTier.LOW -> {
+                    builder.setMaxVideoSize(854, 480)
+                    builder.setMaxVideoBitrate(950_000)
+                }
+            }
+        } else {
+            val matched = availableQualities.firstOrNull { it.label == qualityMode }
+            if (matched != null) {
+                builder.clearVideoSizeConstraints()
+                builder.setMaxVideoBitrate(Int.MAX_VALUE)
+                builder.addOverride(TrackSelectionOverride(matched.trackGroup, matched.trackIndex))
+            } else {
+                // Fallback if switched channel doesn't have the exact previous height
+                val targetHeight = qualityMode.removeSuffix("p").toIntOrNull()
+                if (targetHeight != null) {
+                    builder.setMaxVideoSize(Int.MAX_VALUE, targetHeight)
+                }
+            }
         }
+        trackSelector.parameters = builder.build()
     }
 
     // Manage system bars & orientation on fullscreen toggle
@@ -178,12 +331,74 @@ fun ExoVideoPlayer(
                 if (playbackState == Player.STATE_READY) {
                     localError = null
                     onError(null)
+                    networkTier = detectNetworkSpeedTier(context, bandwidthMeter.bitrateEstimate)
+                } else if (playbackState == Player.STATE_ENDED) {
+                    exoPlayer.seekToDefaultPosition()
+                    exoPlayer.prepare()
+                    exoPlayer.play()
                 }
             }
 
+            override fun onTracksChanged(tracks: Tracks) {
+                val collected = linkedMapOf<String, PlayerVideoQuality>()
+                var currentSelected: String? = null
+
+                for (group in tracks.groups) {
+                    if (group.type != C.TRACK_TYPE_VIDEO) continue
+                    for (idx in 0 until group.length) {
+                        if (!group.isTrackSupported(idx)) continue
+                        val format = group.getTrackFormat(idx)
+                        val height = format.height
+                        val bitrate = format.bitrate.coerceAtLeast(0)
+                        val label = when {
+                            height > 0 -> "${height}p"
+                            bitrate > 0 -> "${(bitrate / 1000).coerceAtLeast(100)}kbps"
+                            else -> "Standard"
+                        }
+                        if (group.isTrackSelected(idx)) {
+                            currentSelected = label
+                        }
+                        val existing = collected[label]
+                        if (existing == null || bitrate > existing.bitrate) {
+                            collected[label] = PlayerVideoQuality(
+                                label = label,
+                                height = height,
+                                bitrate = bitrate,
+                                trackGroup = group.mediaTrackGroup,
+                                trackIndex = idx
+                            )
+                        }
+                    }
+                }
+
+                availableQualities = collected.values.sortedWith(
+                    compareByDescending<PlayerVideoQuality> { it.height }.thenByDescending { it.bitrate }
+                )
+                activeTrackResolution = currentSelected
+                networkTier = detectNetworkSpeedTier(context, bandwidthMeter.bitrateEstimate)
+            }
+
             override fun onPlayerError(error: PlaybackException) {
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    localError = null
+                    exoPlayer.seekToDefaultPosition()
+                    exoPlayer.prepare()
+                    exoPlayer.play()
+                    return
+                }
+
+                val backup = channel?.resolveBackupUrl()
+                if (!triedBackupUrl && !backup.isNullOrBlank() && backup != activeStreamUrl) {
+                    triedBackupUrl = true
+                    activeStreamUrl = backup
+                    localError = null
+                    localBuffering = true
+                    loadMediaUrl(exoPlayer, backup)
+                    return
+                }
+
                 localBuffering = false
-                val msg = "Stream unavailable (${error.errorCodeName}). Tap Retry or switch Fast Mode."
+                val msg = "Stream unavailable (${error.errorCodeName}). Tap Retry or switch channel."
                 localError = msg
                 onError(msg)
             }
@@ -195,29 +410,32 @@ fun ExoVideoPlayer(
         }
     }
 
-    // Load stream when channel/quality/block changes
-    LaunchedEffect(streamUrl, isBlocked) {
-        if (isBlocked) {
+    // Load stream when channel, URL, block state, onboarding gate, or manual retry changes
+    LaunchedEffect(activeStreamUrl, isBlocked, shouldAutoPlay, reloadNonce) {
+        if (isBlocked || !shouldAutoPlay) {
             exoPlayer.pause()
             return@LaunchedEffect
         }
-        if (!streamUrl.isNullOrBlank()) {
+        val url = activeStreamUrl
+        if (!url.isNullOrBlank()) {
             localError = null
             localBuffering = true
-            val dataSourceFactory = DefaultHttpDataSource.Factory()
-                .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36")
-                .setAllowCrossProtocolRedirects(true)
-            val mediaItem = MediaItem.fromUri(streamUrl)
-            val mediaSource = HlsMediaSource.Factory(dataSourceFactory)
-                .setAllowChunklessPreparation(true)
-                .createMediaSource(mediaItem)
-            exoPlayer.setMediaSource(mediaSource)
-            exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
+            availableQualities = emptyList()
+            activeTrackResolution = null
+            networkTier = detectNetworkSpeedTier(context, bandwidthMeter.bitrateEstimate)
+            loadMediaUrl(exoPlayer, url)
         }
     }
 
-    // Auto-hide controls after 4 seconds while playing
+    // Periodically refresh network tier while playing in Auto mode so quality adjusts to changing network
+    LaunchedEffect(localPlaying, qualityMode) {
+        while (localPlaying) {
+            delay(8_000L)
+            networkTier = detectNetworkSpeedTier(context, bandwidthMeter.bitrateEstimate)
+        }
+    }
+
+    // Auto-hide controls after 4.5 seconds while playing
     LaunchedEffect(controlsVisible, localPlaying, showQualityMenu) {
         if (controlsVisible && localPlaying && !showQualityMenu) {
             delay(4500L)
@@ -230,6 +448,15 @@ fun ExoVideoPlayer(
         if (gestureHudText != null) {
             delay(900L)
             gestureHudText = null
+        }
+    }
+
+    val effectiveQualityBadge = remember(qualityMode, activeTrackResolution, networkTier) {
+        when {
+            qualityMode == "Auto" && !activeTrackResolution.isNullOrBlank() ->
+                "Auto ($activeTrackResolution) • ${networkTier.label}"
+            qualityMode == "Auto" -> "Auto • ${networkTier.label}"
+            else -> qualityMode
         }
     }
 
@@ -252,13 +479,11 @@ fun ExoVideoPlayer(
                     val width = size.width.toFloat().coerceAtLeast(1f)
                     val delta = -dragAmount / 450f
                     if (change.position.x < width / 2f) {
-                        // Brightness control (left half)
                         brightnessDim = (brightnessDim - delta).coerceIn(0f, 0.78f)
                         val pct = ((1f - brightnessDim / 0.78f) * 100).toInt().coerceIn(5, 100)
                         gestureIsBrightness = true
                         gestureHudText = "$pct%"
                     } else {
-                        // Volume control (right half)
                         volumeLevel = (volumeLevel + delta).coerceIn(0f, 1f)
                         exoPlayer.volume = volumeLevel
                         val pct = (volumeLevel * 100).toInt()
@@ -375,37 +600,53 @@ fun ExoVideoPlayer(
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            // Quality selector
+                            // Player-native adaptive quality selector
                             Box {
                                 IconButton(
                                     onClick = { showQualityMenu = true },
                                     modifier = Modifier.testTag("player_quality_btn")
                                 ) {
                                     Icon(
-                                        if (qualityMode == "Fast Mode") Icons.Default.Bolt else Icons.Default.HighQuality,
+                                        if (qualityMode == "Auto") Icons.Default.AutoAwesome else Icons.Default.HighQuality,
                                         contentDescription = "Stream Quality",
-                                        tint = if (qualityMode == "Fast Mode") Color(0xFFFFAA00) else Color.White
+                                        tint = if (qualityMode == "Auto") Color(0xFF00F0FF) else Color(0xFFFFAA00)
                                     )
                                 }
                                 DropdownMenu(
                                     expanded = showQualityMenu,
                                     onDismissRequest = { showQualityMenu = false }
                                 ) {
-                                    val available = buildList {
-                                        add("Auto")
-                                        channel?.resolveQualityUrls()?.keys?.forEach { if (it != "Auto") add(it) }
-                                    }
-                                    available.forEach { q ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            val autoLabel = if (!activeTrackResolution.isNullOrBlank()) {
+                                                "Auto ($activeTrackResolution • ${networkTier.label})"
+                                            } else {
+                                                "Auto (${networkTier.label})"
+                                            }
+                                            Text(
+                                                text = if (qualityMode == "Auto") "$autoLabel ✓" else autoLabel,
+                                                fontWeight = if (qualityMode == "Auto") FontWeight.Bold else FontWeight.Normal,
+                                                color = if (qualityMode == "Auto") Color(0xFF00F0FF) else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        },
+                                        onClick = {
+                                            showQualityMenu = false
+                                            onSelectQuality("Auto")
+                                        }
+                                    )
+                                    availableQualities.forEach { q ->
+                                        val isSelected = qualityMode == q.label
+                                        val kbps = if (q.bitrate > 0) " • ${q.bitrate / 1000} kbps" else ""
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
-                                                    text = if (q == qualityMode) "$q (Active)" else q,
-                                                    fontWeight = if (q == qualityMode) FontWeight.Bold else FontWeight.Normal
+                                                    text = if (isSelected) "${q.label}$kbps ✓" else "${q.label}$kbps",
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                                 )
                                             },
                                             onClick = {
                                                 showQualityMenu = false
-                                                onSelectQuality(q)
+                                                onSelectQuality(q.label)
                                             }
                                         )
                                     }
@@ -504,9 +745,12 @@ fun ExoVideoPlayer(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Quality: $qualityMode • Swipe L: Light / R: Vol",
-                            color = Color.White.copy(alpha = 0.8f),
-                            style = MaterialTheme.typography.labelSmall
+                            text = effectiveQualityBadge,
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
@@ -532,7 +776,6 @@ fun ExoVideoPlayer(
                         }
                     }
                 } else {
-                    // Locked mode button
                     IconButton(
                         onClick = { controlsLocked = false },
                         modifier = Modifier
@@ -564,16 +807,16 @@ fun ExoVideoPlayer(
                     strokeWidth = 3.dp
                 )
                 Spacer(Modifier.height(8.dp))
-                Text("Buffering Stream...", color = Color(0xFF00F0FF), style = MaterialTheme.typography.labelSmall)
+                Text("Loading Stream...", color = Color(0xFF00F0FF), style = MaterialTheme.typography.labelSmall)
             }
         }
 
-        // Error overlay with Retry & Fast Mode switch
+        // Error overlay with Retry & Next Channel (no Fast Mode)
         if (localError != null) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.84f))
+                    .background(Color.Black.copy(alpha = 0.86f))
                     .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
@@ -583,15 +826,17 @@ fun ExoVideoPlayer(
                 Text(
                     text = localError ?: "Stream error",
                     color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = {
                             localError = null
-                            exoPlayer.prepare()
-                            exoPlayer.play()
+                            triedBackupUrl = false
+                            activeStreamUrl = channel?.resolvePrimaryUrl()
+                            reloadNonce++
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.testTag("player_retry_btn")
@@ -600,14 +845,13 @@ fun ExoVideoPlayer(
                         Spacer(Modifier.width(6.dp))
                         Text("Retry")
                     }
-                    Button(
-                        onClick = { onSelectQuality("Fast Mode") },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFAA00), contentColor = Color.Black),
-                        modifier = Modifier.testTag("player_fast_mode_btn")
+                    OutlinedButton(
+                        onClick = { onSwitchAdjacent(true) },
+                        modifier = Modifier.testTag("player_next_on_error_btn")
                     ) {
-                        Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Fast Mode")
+                        Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Next Channel", color = Color.White)
                     }
                 }
             }

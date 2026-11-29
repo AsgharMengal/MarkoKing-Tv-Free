@@ -994,8 +994,8 @@ private fun ChannelEditorDialog(
                 }
                 OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category (sports/news/drama/islamic/movies/music/others)") }, singleLine = true)
                 OutlinedTextField(value = logo, onValueChange = { logo = it }, label = { Text("Logo URL") }, singleLine = true)
-                OutlinedTextField(value = fastLink, onValueChange = { fastLink = it }, label = { Text("HLS Stream URL (.m3u8)") }, singleLine = true)
-                OutlinedTextField(value = baseLink, onValueChange = { baseLink = it }, label = { Text("Base Link (Optional)") }, singleLine = true)
+                OutlinedTextField(value = fastLink, onValueChange = { fastLink = it }, label = { Text("Primary Stream URL (.m3u8 / .mp4)") }, singleLine = true)
+                OutlinedTextField(value = baseLink, onValueChange = { baseLink = it }, label = { Text("Backup Stream URL (Optional)") }, singleLine = true)
             }
         },
         confirmButton = {

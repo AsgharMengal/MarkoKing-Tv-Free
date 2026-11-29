@@ -229,7 +229,18 @@ class MarkoKingRepository(
         return when (val res = remote.fetchChannels(serverUrl)) {
             is RemoteCallResult.Success -> {
                 if (res.data.isNotEmpty()) {
-                    db.channelDao().insertAll(res.data)
+                    val existing = db.channelDao().getAllSnapshot().associateBy { it.id }
+                    val merged = res.data.map { ch ->
+                        val prev = existing[ch.id]
+                        if (prev != null) {
+                            ch.copy(
+                                isFavorite = prev.isFavorite,
+                                lastWatchedAt = prev.lastWatchedAt,
+                                totalChannelWatchSeconds = prev.totalChannelWatchSeconds
+                            )
+                        } else ch
+                    }
+                    db.channelDao().insertAll(merged)
                 }
                 null
             }
@@ -247,7 +258,20 @@ class MarkoKingRepository(
             is RemoteCallResult.Success -> {
                 val payload = res.data
                 if (payload.users.isNotEmpty()) db.userDao().upsertUsers(payload.users)
-                if (payload.channels.isNotEmpty()) db.channelDao().insertAll(payload.channels)
+                if (payload.channels.isNotEmpty()) {
+                    val existing = db.channelDao().getAllSnapshot().associateBy { it.id }
+                    val merged = payload.channels.map { ch ->
+                        val prev = existing[ch.id]
+                        if (prev != null) {
+                            ch.copy(
+                                isFavorite = prev.isFavorite,
+                                lastWatchedAt = prev.lastWatchedAt,
+                                totalChannelWatchSeconds = prev.totalChannelWatchSeconds
+                            )
+                        } else ch
+                    }
+                    db.channelDao().insertAll(merged)
+                }
                 payload.blockedIps.forEach { (ip, reason) ->
                     db.blockedIpDao().blockIp(BlockedIpEntity(ip, reason))
                 }

@@ -154,6 +154,7 @@ fun HomeScreen(
                 aspectMode = aspectMode,
                 isFullscreen = true,
                 isBlocked = uiState.isBlocked,
+                shouldAutoPlay = !uiState.showNetworkDialog && !uiState.showAccountDialog && !uiState.isBlocked,
                 sessionWatchSeconds = uiState.sessionWatchSeconds,
                 sleepTimerRemainingSec = uiState.sleepTimerRemainingSec,
                 onPlayingChanged = viewModel::setPlayingState,
@@ -224,6 +225,7 @@ fun HomeScreen(
                                         aspectMode = aspectMode,
                                         isFullscreen = false,
                                         isBlocked = uiState.isBlocked,
+                                        shouldAutoPlay = !uiState.showNetworkDialog && !uiState.showAccountDialog && !uiState.isBlocked,
                                         sessionWatchSeconds = uiState.sessionWatchSeconds,
                                         sleepTimerRemainingSec = uiState.sleepTimerRemainingSec,
                                         onPlayingChanged = viewModel::setPlayingState,
@@ -279,6 +281,7 @@ fun HomeScreen(
                                     aspectMode = aspectMode,
                                     isFullscreen = false,
                                     isBlocked = uiState.isBlocked,
+                                    shouldAutoPlay = !uiState.showNetworkDialog && !uiState.showAccountDialog && !uiState.isBlocked,
                                     sessionWatchSeconds = uiState.sessionWatchSeconds,
                                     sleepTimerRemainingSec = uiState.sleepTimerRemainingSec,
                                     onPlayingChanged = viewModel::setPlayingState,
@@ -854,14 +857,14 @@ private fun ChannelGridCard(
                 onClick = onToggleFavorite,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .size(30.dp)
-                    .padding(2.dp)
+                    .size(38.dp)
+                    .testTag("favorite_btn_${channel.id}")
             ) {
                 Icon(
                     imageVector = if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = "Favorite",
                     tint = if (channel.isFavorite) JazzMagenta else Color.White.copy(alpha = 0.65f),
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

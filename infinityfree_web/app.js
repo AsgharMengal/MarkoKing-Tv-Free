@@ -15,10 +15,12 @@ let activeCategory = 'all';
 let currentChannelId = null;
 let player = null;
 let hlsEngine = null;
-let bufferingTimer = null;
 let currentPlayingItem = null;
-let currentQuality = 'auto';
-let ignoreSlowNetPopup = false;
+let selectedLevelIndex = -1; // -1 = Player-native Adaptive Auto Quality
+let availableQualityLevels = [];
+let activeAdaptiveHeight = 0;
+let usingBackupStream = false;
+let hlsRecoveryAttempts = 0;
 
 let allChannels = [];
 let channelLists = {};
@@ -324,7 +326,7 @@ function closeUpdatePopup() {
     if (pop) pop.classList.remove('active');
     setTimeout(() => {
         if (pop) pop.style.display = 'none';
-        if (overlay && !document.getElementById('custom-error-popup').classList.contains('active') && !document.getElementById('slow-net-popup').classList.contains('active')) { overlay.style.display = 'none'; }
+        if (overlay && !document.getElementById('custom-error-popup').classList.contains('active')) { overlay.style.display = 'none'; }
     }, 300);
 }
 
@@ -392,7 +394,13 @@ function showErrorPopup(title, message, iconClass) {
     document.getElementById('error-icon').className = `bx ${iconClass}`;
     overlay.style.display = 'block'; popup.style.display = 'block'; setTimeout(() => popup.classList.add('active'), 10);
     document.getElementById('error-retry-btn').onclick = () => {
-        if (navigator.onLine) { hideErrorPopup(); forcePlay(); } else { showToast("Internet is still disconnected!", "bx-x-circle"); }
+        if (navigator.onLine) {
+            hideErrorPopup();
+            if (currentPlayingItem) loadChannel(currentPlayingItem);
+            else forcePlay();
+        } else {
+            showToast("Internet is still disconnected!", "bx-x-circle");
+        }
     };
 }
 
@@ -574,33 +582,12 @@ function searchChannels() {
     }
 }
 
-function showSlowNetworkPopup() {
-    if (ignoreSlowNetPopup) return;
-    let bigWifi = document.getElementById('bigWifiBlink'); if (bigWifi) bigWifi.style.display = 'block';
-    const popup = document.getElementById('slow-net-popup'); const overlay = document.getElementById('custom-error-overlay');
-    if (popup && overlay) { overlay.style.display = 'block'; popup.style.display = 'block'; setTimeout(() => popup.classList.add('active'), 10); }
-}
-
-function hideSlowNetworkPopup() {
-    let bigWifi = document.getElementById('bigWifiBlink'); if (bigWifi) bigWifi.style.display = 'none';
-    const popup = document.getElementById('slow-net-popup'); const overlay = document.getElementById('custom-error-overlay');
-    if (popup) popup.classList.remove('active');
-    setTimeout(() => {
-        if (!document.getElementById('custom-error-popup').classList.contains('active') && !document.getElementById('updatePopup').classList.contains('active')) { overlay.style.display = 'none'; }
-        if (popup) popup.style.display = 'none';
-    }, 300);
-}
-
-function acceptFastMode() { if (document.getElementById('dontShowAgainCb')?.checked) ignoreSlowNetPopup = true; hideSlowNetworkPopup(); showToast("Fast Mode Activated!", "bx-bolt-circle"); setQuality('fast'); }
-function declineFastMode() {
-    if (document.getElementById('dontShowAgainCb')?.checked) ignoreSlowNetPopup = true;
-    hideSlowNetworkPopup();
-    const qContainer = document.getElementById('qualityControls'); const qBtn = document.getElementById('qualityToggleBtn');
-    if (qContainer && qBtn) { qBtn.classList.add('active'); qContainer.style.display = 'flex'; }
-}
-
 window.addEventListener('offline', () => showErrorPopup("No Internet", "Aapka Data ya Wi-Fi band ho gaya hai.", "bx-wifi-off"));
-window.addEventListener('online', () => { hideErrorPopup(); showToast("Internet Back Online", "bx-wifi"); if (currentChannelId) forcePlay(); });
+window.addEventListener('online', () => {
+    hideErrorPopup();
+    showToast("Internet Back Online", "bx-wifi");
+    if (currentPlayingItem) loadChannel(currentPlayingItem);
+});
 
 function forceHidePreloader() {
     const preloader = document.getElementById('preloader');
@@ -674,6 +661,9 @@ async function saveUserAccount() {
     showToast(`Welcome, ${name}! (IP Verified: ${verifiedIp})`, "bx-check-circle");
     updateAboutInfo(name);
     updateTelemetryUI();
+    if (!currentPlayingItem && channelLists[activeCategory] && channelLists[activeCategory].length > 0 && !isUserBlocked) {
+        loadChannel(channelLists[activeCategory][0]);
+    }
 }
 
 function fetchUserCount() { fetch('api.php').then(r => r.json()).then(data => { if (data && data.total_users) updateUserCountUI(data.total_users); }).catch(() => {}); }
@@ -798,44 +788,91 @@ function setupSmartControls() {
 function exitFullscreen() { if (player && player.fullscreen.active) player.fullscreen.exit(); }
 
 // ==========================================
-// DATA SYNC & PLAYER
+// DATA SYNC & ADAPTIVE PLAYER
 // ==========================================
+function isOnboardingBlocking() {
+    const netOv = document.getElementById('networkModalOverlay');
+    const accOv = document.getElementById('accountOverlay');
+    const netOpen = netOv && getComputedStyle(netOv).display !== 'none';
+    const accOpen = accOv && getComputedStyle(accOv).display !== 'none';
+    return netOpen || accOpen || !localStorage.getItem('markoking_username');
+}
+
+function resolvePrimaryUrl(ch) {
+    if (!ch) return '';
+    const f = (ch.fast_link || '').trim();
+    const m = (ch.main_link || '').trim();
+    const b = (ch.base_link || '').trim();
+    return f || m || b;
+}
+
+function resolveBackupUrl(ch) {
+    if (!ch) return '';
+    const primary = resolvePrimaryUrl(ch);
+    const candidates = [(ch.main_link || '').trim(), (ch.base_link || '').trim(), (ch.fast_link || '').trim()];
+    return candidates.find(u => u && u !== primary) || '';
+}
+
+function getNetworkProfile() {
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    const eff = (conn && conn.effectiveType) ? conn.effectiveType : '';
+    const downlink = (conn && typeof conn.downlink === 'number' && conn.downlink > 0) ? conn.downlink : null;
+    const saveData = Boolean(conn && conn.saveData);
+
+    if (saveData || eff === 'slow-2g' || eff === '2g' || (downlink !== null && downlink < 1.2)) {
+        return { label: 'Low-Data Net', estimateBps: 450000, maxHeight: 360 };
+    }
+    if (eff === '3g' || (downlink !== null && downlink < 3.5)) {
+        return { label: 'Balanced Net', estimateBps: 1300000, maxHeight: 480 };
+    }
+    return { label: 'Fast Net', estimateBps: 3500000, maxHeight: 2160 };
+}
+
 window.skipSyncTriggered = false;
 window.skipSync = function () {
     window.skipSyncTriggered = true;
-    document.getElementById('syncDataOverlay').style.display = 'none';
+    const ov = document.getElementById('syncDataOverlay');
+    if (ov) ov.style.display = 'none';
     processChannelsData(); renderCategoryButtons(); renderChannels(activeCategory); updateBellBadge();
-    showToast("Playing in 0MB Offline Mode", "bx-check-circle");
+    showToast("Playing with cached channels", "bx-check-circle");
 };
 
-async function startDataSync() {
+async function startDataSync(showBlockingOverlay = false) {
     window.skipSyncTriggered = false;
-    document.getElementById('syncDataOverlay').style.display = 'flex';
-    let progress = 15; document.getElementById('syncProgressBar').style.width = progress + '%';
-    let syncInterval = setInterval(() => { progress = Math.min(90, progress + 15); document.getElementById('syncProgressBar').style.width = progress + '%'; }, 200);
+    const syncOv = document.getElementById('syncDataOverlay');
+    const syncBar = document.getElementById('syncProgressBar');
+    let syncInterval = null;
+    if (showBlockingOverlay && syncOv) {
+        syncOv.style.display = 'flex';
+        let progress = 20;
+        if (syncBar) syncBar.style.width = progress + '%';
+        syncInterval = setInterval(() => {
+            progress = Math.min(90, progress + 15);
+            if (syncBar) syncBar.style.width = progress + '%';
+        }, 200);
+    }
 
     try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 5000);
-        let response = await fetch('api.php?action=get_channels', { signal: controller.signal });
+        const response = await fetch('api.php?action=get_channels', { signal: controller.signal });
         clearTimeout(timeoutId);
-        let freshData = await response.json();
-        clearInterval(syncInterval);
-        document.getElementById('syncProgressBar').style.width = '100%';
-        if (!window.skipSyncTriggered && freshData && freshData.length > 0) {
+        const freshData = await response.json();
+        if (syncInterval) clearInterval(syncInterval);
+        if (syncBar) syncBar.style.width = '100%';
+        if (syncOv) syncOv.style.display = 'none';
+
+        if (!window.skipSyncTriggered && Array.isArray(freshData) && freshData.length > 0) {
             allChannels = freshData;
             localStorage.setItem('markoking_offline_channels', JSON.stringify(freshData));
-            setTimeout(() => {
-                document.getElementById('syncDataOverlay').style.display = 'none';
-                processChannelsData(); renderCategoryButtons(); renderChannels(activeCategory); updateBellBadge();
-            }, 350);
-        } else {
-            window.skipSync();
+            processChannelsData();
+            renderCategoryButtons();
+            renderChannels(activeCategory);
+            updateBellBadge();
         }
     } catch (e) {
-        clearInterval(syncInterval);
-        if (document.getElementById('syncDataOverlay')) document.getElementById('syncDataOverlay').style.display = 'none';
-        if (!window.skipSyncTriggered) { processChannelsData(); renderCategoryButtons(); renderChannels(activeCategory); }
+        if (syncInterval) clearInterval(syncInterval);
+        if (syncOv) syncOv.style.display = 'none';
     }
 }
 
@@ -845,27 +882,9 @@ function processChannelsData() {
     channelLists['all'] = [];
     channelLists['favorites'] = [];
     filteredChannels.forEach(channel => {
-        channel.generated_links = {};
-        let bLink = (channel.base_link || "").trim();
-        let mLink = (channel.main_link || "").trim();
-        let fLink = (channel.fast_link || "").trim();
-        let hasBase = (bLink !== "" || mLink !== "");
-        if (hasBase) {
-            if (bLink !== "" && !bLink.endsWith('.m3u8')) {
-                channel.generated_links['High (HD)'] = bLink + "H/chunks.m3u8";
-                channel.generated_links['Normal'] = bLink + "M/chunks.m3u8";
-                channel.generated_links['Low'] = bLink + "L/chunks.m3u8";
-            } else {
-                let linkToUse = mLink !== "" ? mLink : bLink;
-                channel.generated_links['High (HD)'] = linkToUse;
-                channel.generated_links['Normal'] = linkToUse;
-                channel.generated_links['Low'] = linkToUse;
-            }
-        }
-        if (fLink !== "") channel.generated_links['fast'] = fLink;
-        else if (hasBase) channel.generated_links['fast'] = mLink !== "" ? mLink : bLink;
-
-        const cat = channel.main_category || 'others';
+        channel.primary_url = resolvePrimaryUrl(channel);
+        channel.backup_url = resolveBackupUrl(channel);
+        const cat = (channel.main_category || 'others').toLowerCase();
         channelLists[cat] = channelLists[cat] || [];
         channelLists[cat].push(channel);
         channelLists['all'].push(channel);
@@ -874,8 +893,22 @@ function processChannelsData() {
 }
 
 function forcePlay() {
-    if (isUserBlocked) return;
-    if (player) { const p = player.play(); if (p !== undefined) p.catch(() => showToast("Video chalane ke liye Play button dabayein", "bx-play-circle")); }
+    if (isUserBlocked || !player) return;
+    const p = player.play();
+    if (p !== undefined) {
+        p.catch((err) => {
+            if (err && err.name === 'NotAllowedError' && !player.muted) {
+                player.muted = true;
+                const retry = player.play();
+                if (retry !== undefined) {
+                    retry.then(() => showToast("Audio muted for autoplay — tap volume to unmute", "bx-volume-mute"))
+                         .catch(() => showToast("Video chalane ke liye Play button dabayein", "bx-play-circle"));
+                }
+            } else {
+                showToast("Video chalane ke liye Play button dabayein", "bx-play-circle");
+            }
+        });
+    }
 }
 
 function initPlayer() {
@@ -896,69 +929,204 @@ function initPlayer() {
         const cropBtn = document.getElementById('cropBtn'); if (cropBtn) cropBtn.style.display = 'none';
         const listOverlay = document.getElementById('fsChannelListOverlay'); if (listOverlay) listOverlay.classList.remove('active');
     });
+
     const overlay = document.getElementById('premiumLoaderOverlay');
-    player.on('waiting', () => {
-        if (overlay) overlay.classList.add('show');
-        bufferingTimer = setTimeout(() => {
-            if (navigator.onLine && currentQuality !== 'fast' && currentPlayingItem && currentPlayingItem.generated_links['fast'] && !ignoreSlowNetPopup) showSlowNetworkPopup();
-        }, 10000);
+    const videoEl = document.getElementById('mainPlayer');
+    player.on('waiting', () => { if (overlay) overlay.classList.add('show'); });
+    player.on('playing', () => {
+        if (overlay) overlay.classList.remove('show');
+        hideErrorPopup();
     });
-    player.on('playing', () => { if (overlay) overlay.classList.remove('show'); clearTimeout(bufferingTimer); hideErrorPopup(); hideSlowNetworkPopup(); });
-    player.on('ended', () => setTimeout(() => forcePlay(), 1000));
+    player.on('ended', () => setTimeout(() => forcePlay(), 900));
+    if (videoEl) {
+        videoEl.addEventListener('error', () => {
+            if (!hlsEngine && currentPlayingItem) {
+                tryBackupOrShowError("Stream load nahi ho saka. Dubara try karein.");
+            }
+        });
+    }
     initGestures();
 }
 
-function setQuality(quality, isNewLoad = false) {
-    currentQuality = quality;
-    document.querySelectorAll('.quality-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.quality === quality));
-    const qControls = document.getElementById('qualityControls'); if (qControls) qControls.style.display = 'none';
-    const qBtn = document.getElementById('qualityToggleBtn'); if (qBtn) qBtn.classList.remove('active');
-    if (!currentPlayingItem || !currentPlayingItem.generated_links || isUserBlocked) return;
-
-    let links = currentPlayingItem.generated_links;
-    let streamUrl = quality === 'auto' ? (links['Normal'] || links['fast'] || Object.values(links)[0]) : links[quality];
-    if (streamUrl && player) {
-        const videoEl = document.getElementById('mainPlayer'); if (!videoEl) return;
-        if (typeof Hls !== 'undefined' && Hls.isSupported()) {
-            if (hlsEngine) hlsEngine.destroy();
-            hlsEngine = new Hls({ enableWorker: true, lowLatencyMode: true, maxBufferLength: 10, maxMaxBufferLength: 20 });
-            hlsEngine.loadSource(streamUrl); hlsEngine.attachMedia(videoEl);
-            hlsEngine.on(Hls.Events.MANIFEST_PARSED, () => forcePlay());
-            hlsEngine.on(Hls.Events.ERROR, (event, data) => {
-                if (data.fatal) {
-                    if (data.type === Hls.ErrorTypes.NETWORK_ERROR) setTimeout(() => { if (hlsEngine) hlsEngine.startLoad(); }, 2000);
-                    else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hlsEngine.recoverMediaError();
-                }
-            });
-        } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-            videoEl.src = streamUrl;
-            forcePlay();
+function tryBackupOrShowError(message) {
+    const overlay = document.getElementById('premiumLoaderOverlay');
+    if (currentPlayingItem && !usingBackupStream) {
+        const backup = resolveBackupUrl(currentPlayingItem);
+        if (backup) {
+            usingBackupStream = true;
+            showToast("Switching to backup stream...", "bx-refresh");
+            loadStreamUrl(backup);
+            return;
         }
     }
+    if (overlay) overlay.classList.remove('show');
+    showErrorPopup("Stream Error", message, "bx-error-circle");
 }
 
-function renderQualityButtons(links) {
-    const container = document.getElementById('qualityControls'); if (!container) return;
-    container.innerHTML = '';
-    if (links['High (HD)'] || links['Normal'] || links['Low']) container.innerHTML += `<button class="quality-btn" data-quality="auto"><i class='bx bx-cog'></i> Auto</button>`;
-    if (links['fast']) container.innerHTML += `<button class="quality-btn fast-btn" data-quality="fast"><i class='bx bx-bolt-circle'></i> Fast Mode</button>`;
-    for (const q of Object.keys(links)) {
-        if (q !== 'auto' && q !== 'fast' && q !== 'Main Link') container.innerHTML += `<button class="quality-btn" data-quality="${escapeHtml(q)}">${escapeHtml(q)}</button>`;
+function renderPlayerQualityMenu() {
+    const container = document.getElementById('qualityControls');
+    if (!container) return;
+    const netProfile = getNetworkProfile();
+    const autoBadge = activeAdaptiveHeight > 0 ? `${activeAdaptiveHeight}p` : netProfile.label;
+
+    let html = `<div class="quality-header">Adaptive Quality (${escapeHtml(netProfile.label)})</div>`;
+    html += `<button class="quality-btn ${selectedLevelIndex === -1 ? 'active' : ''}" data-level="-1">
+        <span><i class='bx bx-slider-alt'></i> Auto</span>
+        <small style="opacity:0.85;">${escapeHtml(autoBadge)}</small>
+    </button>`;
+
+    availableQualityLevels.forEach(lvl => {
+        const isActive = selectedLevelIndex === lvl.index;
+        html += `<button class="quality-btn ${isActive ? 'active' : ''}" data-level="${lvl.index}">
+            <span>${escapeHtml(lvl.label)}</span>
+            <small style="opacity:0.7;">${lvl.kbps ? lvl.kbps + ' kbps' : ''}</small>
+        </button>`;
+    });
+
+    container.innerHTML = html;
+    container.querySelectorAll('.quality-btn').forEach(btn => {
+        btn.onclick = () => {
+            const idx = parseInt(btn.dataset.level, 10);
+            applyHlsQualityLevel(isNaN(idx) ? -1 : idx);
+        };
+    });
+}
+
+function applyHlsQualityLevel(levelIndex) {
+    selectedLevelIndex = levelIndex;
+    const qControls = document.getElementById('qualityControls');
+    const qBtn = document.getElementById('qualityToggleBtn');
+    if (qControls) qControls.style.display = 'none';
+    if (qBtn) qBtn.classList.remove('active');
+
+    if (hlsEngine) {
+        hlsEngine.currentLevel = levelIndex;
+        if (levelIndex === -1) {
+            const prof = getNetworkProfile();
+            hlsEngine.autoLevelCapping = -1;
+            if (prof.maxHeight < 2160 && hlsEngine.levels && hlsEngine.levels.length > 1) {
+                const capIdx = hlsEngine.levels.findIndex(l => l.height > prof.maxHeight);
+                if (capIdx > 0) hlsEngine.autoLevelCapping = capIdx - 1;
+            }
+            showToast(`Auto Quality (${prof.label})`, "bx-slider-alt");
+        } else {
+            const picked = availableQualityLevels.find(l => l.index === levelIndex);
+            showToast(`Quality: ${picked ? picked.label : 'Custom'}`, "bx-check-circle");
+        }
     }
-    container.querySelectorAll('.quality-btn').forEach(btn => { btn.onclick = () => setQuality(btn.dataset.quality); });
+    renderPlayerQualityMenu();
+}
+
+function loadStreamUrl(streamUrl) {
+    if (!streamUrl || !player || isUserBlocked) return;
+    const videoEl = document.getElementById('mainPlayer');
+    if (!videoEl) return;
+
+    const loader = document.getElementById('premiumLoaderOverlay');
+    if (loader) loader.classList.add('show');
+
+    selectedLevelIndex = -1;
+    availableQualityLevels = [];
+    activeAdaptiveHeight = 0;
+    hlsRecoveryAttempts = 0;
+
+    if (hlsEngine) {
+        hlsEngine.destroy();
+        hlsEngine = null;
+    }
+
+    const isHlsStream = /\.m3u8(\?|$)/i.test(streamUrl) || streamUrl.toLowerCase().includes('m3u8');
+    if (isHlsStream && typeof Hls !== 'undefined' && Hls.isSupported()) {
+        const netProfile = getNetworkProfile();
+        hlsEngine = new Hls({
+            enableWorker: true,
+            lowLatencyMode: true,
+            startLevel: -1,
+            abrEwmaDefaultEstimate: netProfile.estimateBps,
+            abrBandWidthFactor: 0.85,
+            abrBandWidthUpFactor: 0.7,
+            capLevelToPlayerSize: true,
+            maxBufferLength: 18,
+            maxMaxBufferLength: 36,
+            manifestLoadingTimeOut: 12000,
+            fragLoadingTimeOut: 15000
+        });
+
+        hlsEngine.loadSource(streamUrl);
+        hlsEngine.attachMedia(videoEl);
+
+        hlsEngine.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
+            const seenHeights = new Set();
+            const parsed = [];
+            (data.levels || hlsEngine.levels || []).forEach((lvl, idx) => {
+                const h = lvl.height || 0;
+                if (h > 0 && !seenHeights.has(h)) {
+                    seenHeights.add(h);
+                    parsed.push({
+                        index: idx,
+                        height: h,
+                        label: `${h}p`,
+                        kbps: lvl.bitrate ? Math.round(lvl.bitrate / 1000) : 0
+                    });
+                }
+            });
+            parsed.sort((a, b) => b.height - a.height);
+            availableQualityLevels = parsed;
+            if (hlsEngine.currentLevel >= 0 && hlsEngine.levels[hlsEngine.currentLevel]) {
+                activeAdaptiveHeight = hlsEngine.levels[hlsEngine.currentLevel].height || 0;
+            }
+            renderPlayerQualityMenu();
+            forcePlay();
+        });
+
+        hlsEngine.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
+            const lvl = hlsEngine && hlsEngine.levels ? hlsEngine.levels[data.level] : null;
+            if (lvl && lvl.height) {
+                activeAdaptiveHeight = lvl.height;
+                renderPlayerQualityMenu();
+            }
+        });
+
+        hlsEngine.on(Hls.Events.ERROR, (_, data) => {
+            if (!data.fatal) return;
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR && hlsRecoveryAttempts < 2) {
+                hlsRecoveryAttempts += 1;
+                setTimeout(() => { if (hlsEngine) hlsEngine.startLoad(); }, 1500);
+            } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && hlsRecoveryAttempts < 2) {
+                hlsRecoveryAttempts += 1;
+                hlsEngine.recoverMediaError();
+            } else {
+                tryBackupOrShowError("Channel stream offline hai ya network slow hai.");
+            }
+        });
+    } else {
+        videoEl.removeAttribute('src');
+        videoEl.src = streamUrl;
+        videoEl.load();
+        renderPlayerQualityMenu();
+        forcePlay();
+    }
 }
 
 function loadChannel(channel) {
-    if (!player || isUserBlocked) return;
-    currentPlayingItem = channel; currentChannelId = channel.id;
-    document.querySelectorAll('.channel-item').forEach(el => el.classList.toggle('active', el.dataset.id === channel.id));
-    const catTitle = document.getElementById('categoryTitleText'); if (catTitle) catTitle.textContent = channel.name;
-    if (player.fullscreen.active) { showFsChannelName(channel.name); renderFsChannelList(); }
+    if (!player || !channel || isUserBlocked) return;
+    currentPlayingItem = channel;
+    currentChannelId = channel.id;
+    usingBackupStream = false;
 
-    if (channel.generated_links) {
-        renderQualityButtons(channel.generated_links);
-        let hasStandard = channel.generated_links['High (HD)'] || channel.generated_links['Normal'] || channel.generated_links['Low'];
-        setQuality(hasStandard ? 'auto' : 'fast', true);
+    document.querySelectorAll('.channel-item').forEach(el => el.classList.toggle('active', el.dataset.id === channel.id));
+    const catTitle = document.getElementById('categoryTitleText');
+    if (catTitle) catTitle.textContent = channel.name;
+    if (player.fullscreen.active) {
+        showFsChannelName(channel.name);
+        renderFsChannelList();
+    }
+
+    const streamUrl = resolvePrimaryUrl(channel);
+    if (streamUrl) {
+        loadStreamUrl(streamUrl);
+    } else {
+        showErrorPopup("No Stream Link", "Is channel ka stream URL maujood nahi hai.", "bx-error-circle");
     }
     sendHeartbeat();
 }
@@ -994,9 +1162,11 @@ function renderChannels(category) {
     activeCategory = category;
     const grid = document.getElementById('channelGrid'); if (!grid) return; grid.innerHTML = '';
     document.querySelectorAll('.category-button').forEach(btn => btn.classList.toggle('active', btn.dataset.category === category));
-    let channelsToRender = channelLists[category] || [];
+    const channelsToRender = channelLists[category] || [];
     channelsToRender.forEach(ch => grid.appendChild(buildChannelCard(ch)));
-    if (channelsToRender.length > 0 && !currentChannelId) loadChannel(channelsToRender[0]);
+    if (channelsToRender.length > 0 && !currentChannelId && !isOnboardingBlocking()) {
+        loadChannel(channelsToRender[0]);
+    }
 }
 
 function renderCategoryButtons() {
@@ -1022,8 +1192,12 @@ async function initMarkoKingApp() {
     if (cachedData) { try { allChannels = JSON.parse(cachedData); } catch (e) { allChannels = getHardcodedChannels(); } }
     else { allChannels = getHardcodedChannels(); }
 
-    if (navigator.onLine) startDataSync();
-    else { processChannelsData(); renderCategoryButtons(); renderChannels(activeCategory); }
+    processChannelsData();
+    renderCategoryButtons();
+    renderChannels(activeCategory);
+    updateBellBadge();
+
+    if (navigator.onLine) startDataSync(false);
 
     checkAppVersion();
     checkAdminPopups();

@@ -742,7 +742,7 @@ fun WelcomeAndAboutDialog(
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "• Swipe Left/Right on fullscreen player for Brightness & Volume\n" +
-                        "• Auto Quality & Fast Mode for low-speed networks\n" +
+                        "• Player-native Adaptive Auto Quality adjusts smoothly to your network speed\n" +
                         "• Real-time watch tracking & InfinityFree cloud sync",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
